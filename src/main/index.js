@@ -1,6 +1,6 @@
 import { app, BrowserWindow, ipcMain, dialog, protocol } from 'electron'
 import { join, extname, basename, dirname } from 'path'
-import { createReadStream, statSync } from 'fs'
+import { createReadStream, statSync, readFileSync } from 'fs'
 import { Readable } from 'stream'
 import { EditSession } from './editSession.js'
 import {
@@ -10,6 +10,7 @@ import {
   outputFormatList
 } from './format.js'
 import { concatToFile, inspectFiles } from './batchConcat.js'
+import { validateList, runClipBatch } from './clipBatch.js'
 
 // 編集セッション（版履歴とカット処理を管理）。
 // app-audio プロトコルは常に現在の版のファイルを配信する。
@@ -245,6 +246,65 @@ ipcMain.handle('split:run', async (event, { markers, ext, folder }) => {
       event.sender.send('split:progress', progress)
     }
   })
+})
+
+// --- バッチ切り出し（編集セッションとは独立した機能） ---
+
+let clipCancelRequested = false
+let clipRunning = false
+
+// リストのテキストファイル（UTF-8）を選んで読み込む。キャンセル時は null。
+ipcMain.handle('clip:openList', async () => {
+  const result = await dialog.showOpenDialog({
+    title: '切り出しリストを読み込み',
+    properties: ['openFile'],
+    filters: [{ name: 'テキストファイル', extensions: ['txt'] }, { name: 'すべてのファイル', extensions: ['*'] }]
+  })
+  if (result.canceled || result.filePaths.length === 0) {
+    return null
+  }
+  const path = result.filePaths[0]
+  return { path, text: readFileSync(path, 'utf-8') }
+})
+
+// 実行前の検証：書式・ファイルの存在・区間の妥当性。errors が空でなければ実行しない。
+ipcMain.handle('clip:validate', async (_event, text) => {
+  const { entries, errors } = await validateList(text)
+  return {
+    errors,
+    fileCount: entries.length,
+    rangeCount: entries.reduce((n, e) => n + e.ranges.length, 0)
+  }
+})
+
+// 検証し直したうえで、1ファイルずつ順に切り出す。進捗は 'clip:progress' で送る。
+// logDir：batch-log.txt の保存先（リストを読み込んだ場合はそのフォルダ）。
+ipcMain.handle('clip:run', async (event, { text, listPath }) => {
+  if (clipRunning) throw new Error('バッチ切り出しはすでに実行中です')
+  const { entries, errors } = await validateList(text)
+  if (errors.length > 0) throw new Error('リストにエラーがあります')
+
+  clipRunning = true
+  clipCancelRequested = false
+  try {
+    const logDir = listPath ? dirname(listPath) : dirname(entries[0].path)
+    return await runClipBatch(entries, {
+      logDir,
+      isCancelled: () => clipCancelRequested,
+      onProgress: (progress) => {
+        if (!event.sender.isDestroyed()) {
+          event.sender.send('clip:progress', progress)
+        }
+      }
+    })
+  } finally {
+    clipRunning = false
+  }
+})
+
+// 処理中の区間が終わった時点で止める
+ipcMain.handle('clip:cancel', async () => {
+  clipCancelRequested = true
 })
 
 // 「複数ファイルを結合」用のファイル選択ダイアログ（複数選択）。

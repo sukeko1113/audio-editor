@@ -406,3 +406,40 @@ body {
   border: 1px solid #43434f;
   border-radius: 6px;
 }
+
+/* --- バッチ切り出し --- */
+
+.clip-text {
+  min-height: 180px;
+  padding: 8px 10px;
+  font-family: Consolas, 'Courier New', monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #e8e8ec;
+  background: #16161b;
+  border: 1px solid #43434f;
+  border-radius: 6px;
+  resize: vertical;
+}
+
+.clip-errors {
+  margin: 0;
+  padding: 8px 10px 8px 26px;
+  max-height: 160px;
+  overflow-y: auto;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: #ffcf99;
+  background: rgba(214, 69, 69, 0.12);
+  border: 1px solid #6b3b3b;
+  border-radius: 6px;
+}
+
+.clip-result {
+  max-height: 160px;
+  overflow-y: auto;
+  font-size: 12.5px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-all;
+}

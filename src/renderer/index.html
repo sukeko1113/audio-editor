@@ -16,6 +16,7 @@
         <button id="open-file-btn" class="btn-primary">ファイルを開く</button>
         <button id="append-file-btn" class="btn" disabled>末尾にファイルを追加</button>
         <button id="concat-files-btn" class="btn">複数ファイルを結合</button>
+        <button id="clip-btn" class="btn">バッチ切り出し</button>
         <span id="status" class="status"></span>
       </header>
 
@@ -174,6 +175,37 @@
         <div class="modal-actions">
           <button id="split-cancel-btn" class="btn">キャンセル</button>
           <button id="split-run-btn" class="btn btn-primary">書き出す</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- バッチ切り出し：リストの入力・検証・実行 -->
+    <div id="clip-overlay" class="modal-overlay" hidden>
+      <div
+        class="modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="clip-title"
+      >
+        <h2 id="clip-title" class="modal-title">バッチ切り出し</h2>
+        <p class="modal-hint">
+          「@」で始まる行が元ファイル、その下の行が区間「開始 - 終了」です（h:mm:ss / mm:ss / 秒数）。
+          空行と「#」で始まる行は無視します。各区間を MP3 で、元ファイルと同じ場所の
+          「元ファイル名」フォルダへ書き出します。
+        </p>
+        <textarea
+          id="clip-text"
+          class="clip-text"
+          spellcheck="false"
+          placeholder="@ C:\videos\講演01.mp4&#10;0:12:00 - 0:25:30&#10;3:40:00 - 3:55:00"
+        ></textarea>
+        <ul id="clip-errors" class="clip-errors" hidden></ul>
+        <p id="clip-progress" class="concat-progress" hidden></p>
+        <div id="clip-result" class="clip-result" hidden></div>
+        <div class="modal-actions">
+          <button id="clip-load-btn" class="btn">リストを読み込み…</button>
+          <button id="clip-cancel-btn" class="btn">閉じる</button>
+          <button id="clip-run-btn" class="btn btn-primary">検証して実行</button>
         </div>
       </div>
     </div>

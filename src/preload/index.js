@@ -61,6 +61,28 @@ contextBridge.exposeInMainWorld('api', {
     return () => ipcRenderer.removeListener('split:progress', listener)
   },
 
+  // --- バッチ切り出し（編集セッションとは独立した機能） ---
+
+  // リストのテキストファイル（UTF-8）を選んで読み込む。返り値: { path, text } / キャンセル時 null
+  openClipList: () => ipcRenderer.invoke('clip:openList'),
+
+  // 実行前の検証。返り値: { errors: [{ line, message }], fileCount, rangeCount }
+  validateClipList: (text) => ipcRenderer.invoke('clip:validate', text),
+
+  // 切り出しを実行する。listPath は読み込んだリストのパス（なければ null）。
+  // 返り値: { success, failed, skipped, cancelled, failures, logPath, logError }
+  runClipBatch: (text, listPath) => ipcRenderer.invoke('clip:run', { text, listPath }),
+
+  // 処理中の区間が終わった時点で止める
+  cancelClipBatch: () => ipcRenderer.invoke('clip:cancel'),
+
+  // 進捗 { file, fileTotal, range, rangeTotal, name } を受け取る。返り値: 購読解除関数
+  onClipProgress: (callback) => {
+    const listener = (_event, progress) => callback(progress)
+    ipcRenderer.on('clip:progress', listener)
+    return () => ipcRenderer.removeListener('clip:progress', listener)
+  },
+
   // --- 複数ファイルの一括結合（編集セッションとは独立した機能） ---
 
   // 結合するファイルの選択ダイアログ（複数選択）を開く

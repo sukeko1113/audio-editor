@@ -4,6 +4,15 @@ import RegionsPlugin from 'wavesurfer.js/dist/plugins/regions.esm.js'
 const openFileBtn = document.getElementById('open-file-btn')
 const appendFileBtn = document.getElementById('append-file-btn')
 const concatFilesBtn = document.getElementById('concat-files-btn')
+const clipBtn = document.getElementById('clip-btn')
+const clipOverlayEl = document.getElementById('clip-overlay')
+const clipTextEl = document.getElementById('clip-text')
+const clipErrorsEl = document.getElementById('clip-errors')
+const clipProgressEl = document.getElementById('clip-progress')
+const clipResultEl = document.getElementById('clip-result')
+const clipLoadBtn = document.getElementById('clip-load-btn')
+const clipCancelBtn = document.getElementById('clip-cancel-btn')
+const clipRunBtn = document.getElementById('clip-run-btn')
 const statusEl = document.getElementById('status')
 const placeholderEl = document.getElementById('placeholder')
 const waveformEl = document.getElementById('waveform')
@@ -184,6 +193,7 @@ function updateEditControls() {
   splitExportBtn.disabled = !audioReady || !fileLoaded || markers.length === 0
   // 一括結合はファイルが開かれていなくても使えるので、処理中かどうかだけで決める
   concatFilesBtn.disabled = busy
+  clipBtn.disabled = busy
   // アンドゥ/リドゥは戻せる/進める版があるときのみ有効
   undoBtn.disabled = busy || !canUndo
   redoBtn.disabled = busy || !canRedo
@@ -1227,6 +1237,118 @@ async function runConcat() {
   }
 }
 
+// ---- バッチ切り出し ----
+// 編集セッションとは独立。ファイルを開いていなくても使えるが、処理中は他の操作を止める。
+let clipRunning = false
+let clipListPath = null // 読み込んだリストのパス（batch-log.txt の保存先になる）
+let clipCancelling = false
+
+function setClipProgress(text) {
+  clipProgressEl.textContent = text
+  clipProgressEl.hidden = !text
+}
+
+function setClipRunning(running) {
+  clipRunning = running
+  clipTextEl.disabled = running
+  clipLoadBtn.disabled = running
+  clipRunBtn.disabled = running
+  clipCancelBtn.disabled = false
+  // 実行中の「閉じる」は中止ボタンとして働く（処理中の区間が終わった時点で止まる）
+  clipCancelBtn.textContent = running ? '中止' : '閉じる'
+}
+
+function showClipErrors(errors) {
+  clipErrorsEl.textContent = ''
+  for (const e of errors) {
+    const li = document.createElement('li')
+    li.textContent = `行${e.line}: ${e.message}`
+    clipErrorsEl.appendChild(li)
+  }
+  clipErrorsEl.hidden = errors.length === 0
+}
+
+function openClipDialog() {
+  clipTextEl.value = ''
+  clipListPath = null
+  clipCancelling = false
+  showClipErrors([])
+  setClipProgress('')
+  clipResultEl.hidden = true
+  clipResultEl.textContent = ''
+  setClipRunning(false)
+  clipOverlayEl.hidden = false
+  busy = true
+  openFileBtn.disabled = true
+  updateEditControls()
+  clipTextEl.focus()
+}
+
+function closeClipDialog() {
+  if (clipOverlayEl.hidden) return
+  clipOverlayEl.hidden = true
+  busy = false
+  openFileBtn.disabled = false
+  updateEditControls()
+}
+
+async function loadClipList() {
+  if (clipRunning) return
+  try {
+    const loaded = await window.api.openClipList()
+    if (!loaded) return
+    clipTextEl.value = loaded.text
+    clipListPath = loaded.path
+    showClipErrors([])
+    clipResultEl.hidden = true
+  } catch (err) {
+    setClipProgress(`リストを読み込めませんでした: ${errorText(err)}`)
+  }
+}
+
+async function runClip() {
+  if (clipRunning) return
+  const text = clipTextEl.value
+  clipResultEl.hidden = true
+  showClipErrors([])
+  setClipRunning(true)
+  clipCancelling = false
+  setClipProgress('リストを検証中…')
+  const stopProgress = window.api.onClipProgress((p) => {
+    setClipProgress(
+      `ファイル ${p.file}/${p.fileTotal}、区間 ${p.range}/${p.rangeTotal}` +
+        `${clipCancelling ? '（中止待ち…）' : ''}  ${p.name}`
+    )
+  })
+  try {
+    const check = await window.api.validateClipList(text)
+    if (check.errors.length > 0) {
+      showClipErrors(check.errors)
+      setClipProgress(`エラーが ${check.errors.length} 件あります。修正してください`)
+      return
+    }
+    if (check.rangeCount === 0) {
+      setClipProgress('切り出す区間がありません')
+      return
+    }
+    const r = await window.api.runClipBatch(text, clipListPath)
+    setClipProgress(r.cancelled ? '中止しました' : '完了しました')
+    const lines = [`成功: ${r.success} / 失敗: ${r.failed}` + (r.skipped ? ` / 未処理: ${r.skipped}` : '')]
+    if (r.failures.length > 0) {
+      lines.push('失敗した区間:')
+      for (const f of r.failures) lines.push(`  行${f.line} ${f.path} ${f.range}`)
+    }
+    lines.push(r.logPath ? `ログ: ${r.logPath}` : `ログを保存できませんでした: ${r.logError || ''}`)
+    clipResultEl.textContent = lines.join('\n')
+    clipResultEl.hidden = false
+  } catch (err) {
+    setClipProgress(`バッチ切り出しに失敗しました: ${errorText(err)}`)
+  } finally {
+    stopProgress()
+    setClipRunning(false)
+  }
+}
+
 // ---- はい／いいえの確認ダイアログ ----
 // 押されるまで待って boolean を返す。開いている間は busy 扱いにする。
 let confirmResolve = null
@@ -1262,6 +1384,7 @@ function closeConfirmDialog(answer) {
 function isModalOpen() {
   return (
     !concatOverlayEl.hidden ||
+    !clipOverlayEl.hidden ||
     !confirmOverlayEl.hidden ||
     !evenOverlayEl.hidden ||
     !splitOverlayEl.hidden
@@ -1271,6 +1394,20 @@ function isModalOpen() {
 openFileBtn.addEventListener('click', openAndLoad)
 appendFileBtn.addEventListener('click', doAppend)
 concatFilesBtn.addEventListener('click', startConcat)
+clipBtn.addEventListener('click', () => {
+  if (!busy) openClipDialog()
+})
+clipLoadBtn.addEventListener('click', loadClipList)
+clipRunBtn.addEventListener('click', runClip)
+clipCancelBtn.addEventListener('click', () => {
+  if (clipRunning) {
+    clipCancelling = true
+    clipCancelBtn.disabled = true
+    window.api.cancelClipBatch()
+  } else {
+    closeClipDialog()
+  }
+})
 
 concatRunBtn.addEventListener('click', runConcat)
 concatCancelBtn.addEventListener('click', () => {
@@ -1379,6 +1516,8 @@ document.addEventListener('keydown', (e) => {
         if (!splitRunning) closeSplitDialog()
       } else if (!evenOverlayEl.hidden) {
         closeEvenDialog()
+      } else if (!clipOverlayEl.hidden) {
+        if (!clipRunning) closeClipDialog()
       } else if (!concatRunning) {
         closeConcatDialog()
       }
